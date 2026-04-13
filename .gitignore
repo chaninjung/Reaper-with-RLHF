@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+venv/
+.env
+dify-docker/
+bridge-server/feedback_data/
+*.egg-info/
+dist/
+build/

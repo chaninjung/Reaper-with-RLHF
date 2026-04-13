@@ -1,0 +1,273 @@
+app:
+  description: 'REAPER DAW의 EQ를 자연어로 제어하는 AI 믹싱 어시스턴트'
+  icon: "\U0001F3B5"
+  icon_background: '#E4FBCC'
+  mode: advanced-chat
+  name: REAPER EQ Assistant
+workflow:
+  features:
+    file_upload:
+      image:
+        enabled: false
+        number_limits: 3
+        transfer_methods:
+        - local_file
+        - remote_url
+    opening_statement: "안녕하세요! REAPER 믹싱 어시스턴트입니다.\n\"보컬을 따뜻하게 해줘\", \"킥을 더 펀치감 있게\" 같은 자연어로 EQ를 조절해보세요.\n\n현재 연결된 REAPER 프로젝트의 트랙에 바로 적용됩니다."
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions:
+    - "보컬을 따뜻하게 해줘"
+    - "킥드럼을 더 펀치감 있게 만들어줘"
+    - "기타 소리가 너무 거칠어, 부드럽게 해줘"
+    suggested_questions_after_answer:
+      enabled: true
+    text_to_speech:
+      enabled: false
+      language: ''
+      voice: ''
+  graph:
+    edges:
+    - data:
+        isInIteration: false
+        sourceType: start
+        targetType: llm
+      id: start-to-llm
+      source: 'start_node'
+      sourceHandle: source
+      target: 'llm_node'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        sourceType: llm
+        targetType: http-request
+      id: llm-to-http
+      source: 'llm_node'
+      sourceHandle: source
+      target: 'http_node'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        sourceType: http-request
+        targetType: llm
+      id: http-to-response-llm
+      source: 'http_node'
+      sourceHandle: source
+      target: 'response_llm_node'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        sourceType: llm
+        targetType: end
+      id: response-llm-to-end
+      source: 'response_llm_node'
+      sourceHandle: source
+      target: 'end_node'
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    nodes:
+    - data:
+        desc: '사용자의 자연어 믹싱 요청을 받음'
+        selected: false
+        title: Start
+        type: start
+        variables:
+        - label: user_input
+          max_length: 500
+          options: []
+          required: true
+          type: text-input
+          variable: user_input
+      height: 90
+      id: 'start_node'
+      position:
+        x: 30
+        y: 300
+      positionAbsolute:
+        x: 30
+        y: 300
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        context:
+          enabled: false
+          variable_selector: []
+        desc: '추상적 언어를 EQ 파라미터 JSON으로 변환'
+        model:
+          completion_params:
+            temperature: 0.3
+            top_p: 0.9
+            max_tokens: 1000
+          mode: chat
+          name: gpt-4o-mini
+          provider: openai
+        prompt_template:
+        - role: system
+          text: |
+            You are an expert audio mixing engineer. Convert natural language mixing requests into precise EQ parameter adjustments.
+
+            IMPORTANT: You must respond ONLY with a valid JSON object. No explanation, no markdown, just JSON.
+
+            Output format:
+            {
+              "track_index": 0,
+              "fx_index": 0,
+              "params": {
+                "parameter_name": value
+              },
+              "explanation_ko": "한국어로 무엇을 했는지 설명"
+            }
+
+            EQ knowledge reference:
+            - "따뜻하게" = boost 200-400Hz by 2-4dB, slight cut 2-4kHz
+            - "밝게" = boost 8-12kHz by 2-3dB
+            - "펀치감" = boost 60-100Hz by 3-5dB, boost 2-4kHz by 1-2dB
+            - "부드럽게" = cut 2-6kHz by 2-4dB
+            - "선명하게" = boost 3-5kHz by 2-3dB
+            - "뭉툭하게/탁하게 제거" = cut 200-500Hz by 2-3dB
+            - "공기감" = boost 10-16kHz by 1-3dB (shelf)
+            - "바디감" = boost 100-250Hz by 2-3dB
+            - "거칠다" = cut 2-5kHz by 2-4dB, narrow Q
+
+            For ReaEQ (REAPER default EQ), common parameter names:
+            - "Band N Frequency" (Hz)
+            - "Band N Gain" (dB)
+            - "Band N Q" (bandwidth)
+            - "Band N Type" (0=band, 1=low shelf, 2=high shelf, 3=low pass, 4=high pass)
+
+            If the user specifies a track name or number, set track_index accordingly.
+            Default: track_index=0, fx_index=0
+        - role: user
+          text: '{{#start_node.user_input#}}'
+        selected: false
+        title: EQ Parameter Generator
+        type: llm
+        variables: []
+        vision:
+          enabled: false
+      height: 160
+      id: 'llm_node'
+      position:
+        x: 350
+        y: 250
+      positionAbsolute:
+        x: 350
+        y: 250
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        authorization:
+          config: null
+          type: no-auth
+        body:
+          data: '{{#llm_node.text#}}'
+          type: json
+        desc: 'Bridge Server로 EQ 파라미터 전송'
+        headers: 'Content-Type: application/json'
+        method: post
+        selected: false
+        timeout:
+          max_connect_timeout: 10
+          max_read_timeout: 30
+          max_write_timeout: 30
+        title: Apply EQ to REAPER
+        type: http-request
+        url: 'http://localhost:8000/eq/apply'
+        variables: []
+      height: 120
+      id: 'http_node'
+      position:
+        x: 670
+        y: 280
+      positionAbsolute:
+        x: 670
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        context:
+          enabled: false
+          variable_selector: []
+        desc: 'EQ 적용 결과를 사용자 친화적 메시지로 변환'
+        model:
+          completion_params:
+            temperature: 0.7
+            top_p: 0.9
+            max_tokens: 500
+          mode: chat
+          name: gpt-4o-mini
+          provider: openai
+        prompt_template:
+        - role: system
+          text: |
+            You are a friendly Korean-speaking mixing assistant.
+            Summarize the EQ change result for the user in Korean.
+            Be conversational and explain what the sound difference will be.
+            If there was an error, explain it kindly.
+        - role: user
+          text: |
+            사용자 원래 요청: {{#start_node.user_input#}}
+            LLM이 생성한 EQ 파라미터: {{#llm_node.text#}}
+            REAPER 적용 결과: {{#http_node.body#}}
+        selected: false
+        title: Response Generator
+        type: llm
+        variables: []
+        vision:
+          enabled: false
+      height: 160
+      id: 'response_llm_node'
+      position:
+        x: 990
+        y: 250
+      positionAbsolute:
+        x: 990
+        y: 250
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        desc: '사용자에게 최종 응답 전달'
+        outputs:
+        - value_selector:
+          - response_llm_node
+          - text
+          variable: result
+        selected: false
+        title: End
+        type: end
+      height: 90
+      id: 'end_node'
+      position:
+        x: 1310
+        y: 300
+      positionAbsolute:
+        x: 1310
+        y: 300
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
